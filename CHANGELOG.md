@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.7.1-alpha installer — 2026-12-21
+
+- Clean-up works for Output folders in OneDrive, on file systems without 128-bit file IDs, and through a linked Output root; the category folder is now locked against replacement during cleanup.
+- Save screenshots and ZIPs in the background so a slow Output drive cannot stall system-wide mouse and keyboard input. Build each ZIP once.
+- Closing or quitting after a failed save can discard the unsaved screenshots after confirmation.
+- Recover from a Print Screen release that Windows never reported instead of capturing the wrong area.
+- The saved notification opens the folder of that recording. Assembly and file versions now match the installer version, 0.7.1.
+
 ## 0.7.0-alpha installer — 2026-10-25
 
 - Release live Screenshot batches, selectable Middle mouse / Print Screen capture, and the rapid-close crash fix.
@@ -38,7 +46,7 @@
 - Preserve video-mode enum values, append Transcribe as 3, and keep clipboard ownership independent of session-window lifetime. Prevent export reentry and avoid unused clipboard-owner threads for empty sessions.
 - Add core, export/settings and native fixture checks. Single-monitor native capture/input/dialog checks pass; integrated Claude, tray quit/video regression and deferred multi-monitor/mixed-DPI validation remain incomplete. See docs/factory/evidence/integration.md.
 
-## Unreleased — 2026-10-13
+## 0.7.1-alpha installer — 2026-12-21 — 2026-10-13
 
 - Add **Record timeline metadata**, off by default for new/legacy settings and frozen at recording startup. Preserve the basic timeline and separate keyboard opt-in.
 - Add factual button releases, signed raw vertical/horizontal wheel deltas, bounded changed-position pointer samples and neutral boundary transitions. Preserve original timestamps and capture/hit-test restrictions; drain accepted events on pause/stop and exclude paused input.
