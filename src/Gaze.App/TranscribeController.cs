@@ -18,17 +18,18 @@ internal sealed class TranscribeController : IDisposable
     private Rectangle monitor;
     private bool busy, disposed, closing;
     private int captureVersion;
+    private Action? afterClose;
     internal TranscribeWindow WindowForValidation => window;
     internal void CaptureForValidation(TranscribeSelection selection) => Capture(selection, selection.Area);
     internal void NextBatchForValidation() => NextBatch();
     internal void RetryForValidation() => RetryClipboard();
     internal int Count => session.Count;
-    internal bool IsBusy => busy;
+    internal bool IsBusy => busy || flow.Busy;
     internal bool HasGestureForValidation => gesture != null;
     internal void UndoForValidation() => Undo();
     internal void RenderEvidence(string path) => window.RenderEvidence(path);
     internal IReadOnlyList<TranscribeCapture> Captures => session.Captures;
-    internal TranscribeController(bool autoCopy, string folder, Action<Action> dispatch, Action<TranscribeExporter, bool> completed, Action<IReadOnlyList<TranscribeCapture>>? export = null, TranscribeSession? initialSession = null, bool claudeDesktopClipboard = true, Action<IReadOnlyList<TranscribeCapture>>? publish = null, Func<TranscribeSelection, Rectangle, Task<byte[]>>? captureSource = null, Rectangle? placement = null, TranscribeTrigger trigger = TranscribeTrigger.MiddleMouse, Func<Action<TranscribePointer>, TranscribeInput>? inputFactory = null)
+    internal TranscribeController(bool autoCopy, string folder, Action<Action> dispatch, Action<TranscribeExporter, bool> completed, Action<IReadOnlyList<TranscribeCapture>>? export = null, TranscribeSession? initialSession = null, bool claudeDesktopClipboard = true, Action<IReadOnlyList<TranscribeCapture>>? publish = null, Func<TranscribeSelection, Rectangle, Task<byte[]>>? captureSource = null, Rectangle? placement = null, TranscribeTrigger trigger = TranscribeTrigger.MiddleMouse, Func<Action<TranscribePointer>, TranscribeInput>? inputFactory = null, Action<Action, Action<Exception?>>? runSave = null, Func<string, bool>? confirmDiscard = null)
     {
         session = initialSession ?? new TranscribeSession(claudeDesktopClipboard);
         this.dispatch = dispatch; this.completed = completed;
@@ -37,8 +38,9 @@ internal sealed class TranscribeController : IDisposable
             : TranscribeScreenshotSource.CaptureRectangleAsync(selection.Area, area));
         exporter = new TranscribeExporter(true, folder);
         flow = new TranscribeBatchFlow(session, publish ?? exporter.PublishBatch,
-            export ?? (captures => exporter.PublishBatchZip(captures, claudeDesktopClipboard)), Complete, new OutputStore(folder));
-        window = new TranscribeWindow(Undo, Finish, RequestClose, NextBatch, RetryClipboard, trigger);
+            export ?? (captures => exporter.PublishBatchZip(captures, claudeDesktopClipboard, flow!.PreparedArchive)), Complete, new OutputStore(folder),
+            runSave ?? SaveInBackground, confirmDiscard ?? ConfirmDiscard, FlowChanged);
+        window = new TranscribeWindow(Undo, Finish, () => RequestClose(), NextBatch, RetryClipboard, trigger);
         try
         {
             Action<TranscribePointer> queue = pointer => this.dispatch(() => HandleInput(pointer));
@@ -71,28 +73,31 @@ internal sealed class TranscribeController : IDisposable
         Native.SetWindowPos(handle, 0, x, y, width, height, 0x14);
     }
     internal void ShowWindow() { if (!disposed) window.BringToFront(); }
-    private void Refresh(string? status = null) => window.Refresh(session, busy, status ?? flow.Status, flow.NeedsRetry);
-    private void Undo() { if (!disposed && !closing) { CancelGesture(); flow.Undo(); Refresh(); } }
+    private void Refresh(string? status = null) => window.Refresh(session, busy || flow.Busy, status ?? flow.Status, flow.NeedsRetry, flow.Busy);
+    private void Undo() { if (!disposed && !closing && !flow.Busy) { CancelGesture(); flow.Undo(); Refresh(); } }
     private void NextBatch()
     {
-        if (disposed || closing) return;
+        if (disposed || closing || flow.Busy) return;
         CancelGesture();
         flow.NextBatch(); busy = false; Refresh();
     }
-    private void RetryClipboard() { if (!busy) { flow.Retry(); Refresh(); } }
+    private void RetryClipboard() { if (!busy && !flow.Busy) { CancelGesture(); flow.Retry(); Refresh(); } }
     internal void Finish()
     {
-        if (disposed || busy || closing) return;
+        if (disposed || busy || closing || flow.Busy) return;
         CancelGesture();
         flow.Zip();
         if (!disposed) Refresh();
     }
     internal void Cancel() => RequestClose();
-    internal bool RequestClose()
+    // A save in progress defers the close; then runs once the session has really closed.
+    internal bool RequestClose(Action? then = null)
     {
         if (disposed) return true;
+        if (then != null) afterClose = then;
         CancelGesture();
         flow.Close();
+        if (!disposed && !flow.Busy) afterClose = null;
         if (!disposed) Refresh();
         return disposed;
     }
@@ -101,7 +106,32 @@ internal sealed class TranscribeController : IDisposable
         closing = true; CancelGesture(); input.Dispose(); overlay.Hide();
         window.CloseAfterFinish(); disposed = true; overlay.Dispose();
         completed(exporter, exported);
+        afterClose?.Invoke();
     }
+    private void FlowChanged()
+    {
+        if (disposed) return;
+        if (!flow.ClosePending) afterClose = null;
+        Refresh();
+    }
+    // Deterministic probes save inline instead of waiting for the background task.
+    internal static void SaveInline(Action save, Action<Exception?> done)
+    {
+        Exception? failure = null;
+        try { save(); } catch (Exception error) { failure = error; }
+        done(failure);
+    }
+    private async void SaveInBackground(Action save, Action<Exception?> done)
+    {
+        Exception? failure = null;
+        try { await Task.Run(save); }
+        catch (Exception error) { failure = error; }
+        dispatch(() => { if (!disposed) done(failure); });
+    }
+    private bool ConfirmDiscard(string status) => MessageBox.Show(new WindowOwner(window.NativeHandle),
+        status + "\n\nClose anyway? Screenshots that were not saved will be lost.", "Gaze · Screenshot",
+        MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2) == DialogResult.Yes;
+    private sealed record WindowOwner(nint Handle) : IWin32Window;
     private void CancelGesture(bool cancelInput = true)
     {
         if (cancelInput) input.Cancel();
@@ -111,7 +141,7 @@ internal sealed class TranscribeController : IDisposable
     {
         if (pointer.Generation != input.Generation) return;
         if (pointer.Message == -1) { CancelGesture(false); return; }
-        if (disposed || busy || closing || session.State != TranscribeState.Capturing) return;
+        if (disposed || busy || flow.Busy || closing || session.State != TranscribeState.Capturing) return;
         var message = pointer.Message; var point = pointer.Point;
         if (message == 0x207)
         {

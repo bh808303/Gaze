@@ -51,7 +51,7 @@ internal sealed class TrayContext : ApplicationContext
             });
             else if (e.Button == MouseButtons.Right) Gaze.Fluent.PanelWindow.QueueOnHost(() => Guard(OpenPanel));
         };
-        tray.BalloonTipClicked += (_, _) => { if (lastFile != null) OpenFolder(); };
+        tray.BalloonTipClicked += (_, _) => { if (lastFile != null) Guard(() => OpenFolder(Path.GetDirectoryName(lastFile)!)); };
         timer.Tick += (_, _) => Guard(Tick); timer.Start(); lastTick = clock.Elapsed;
         Menu();
     }
@@ -230,7 +230,10 @@ internal sealed class TrayContext : ApplicationContext
     private void Notify(string title, string body) => tray.ShowBalloonTip(5000, title, body, ToolTipIcon.Info);
     private void OpenFolder()
     {
-        var folder = panel?.ViewedFolder ?? OutputStore.Folder(settings.Folder, settings.Mode == CaptureMode.Transcribe ? OutputCategory.Screenshots : OutputCategory.Recordings);
+        OpenFolder(panel?.ViewedFolder ?? OutputStore.Folder(settings.Folder, settings.Mode == CaptureMode.Transcribe ? OutputCategory.Screenshots : OutputCategory.Recordings));
+    }
+    private static void OpenFolder(string folder)
+    {
         Directory.CreateDirectory(folder); Process.Start(new ProcessStartInfo(folder) { UseShellExecute = true });
     }
     private void Menu()
@@ -253,7 +256,7 @@ internal sealed class TrayContext : ApplicationContext
             path => Guard(() => Process.Start(new ProcessStartInfo(path) { UseShellExecute = true })),
             () => Guard(OpenFolder),
             path => Guard(() => { Capture.CopyFile(path); Notify("Copied", Path.GetFileName(path)); }),
-            () => Guard(() => { if (transcribe != null) { if (transcribe.RequestClose()) ExitThread(); return; } quitAfterSave = true; if (starting) { quitAfterSave = false; Notify("Starting", "Wait for recording to start before quitting."); } else if (session.State is SessionState.Recording or SessionState.Paused) Stop(); else if (session.State != SessionState.Saving) ExitThread(); }),
+            () => Guard(() => { if (transcribe != null) { transcribe.RequestClose(ExitThread); return; } quitAfterSave = true; if (starting) { quitAfterSave = false; Notify("Starting", "Wait for recording to start before quitting."); } else if (session.State is SessionState.Recording or SessionState.Paused) Stop(); else if (session.State != SessionState.Saving) ExitThread(); }),
             () => Guard(Cleanup));
         panel.RefreshState(transcribe != null ? SessionState.Recording : session.State, session.Duration, starting, lastFile != null);
         panel.OpenAt(Cursor.Position);

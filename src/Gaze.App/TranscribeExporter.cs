@@ -17,7 +17,7 @@ internal sealed class TranscribeExporter : IDisposable
     private TranscribeBatchPublisher? batchPublisher;
     internal static string LiveRoot => Path.Combine(Path.GetTempPath(), "Gaze.Transcribe.Live");
     internal void PublishBatch(IReadOnlyList<TranscribeCapture> captures) => Live(p => p.Publish(captures));
-    internal void PublishBatchZip(IReadOnlyList<TranscribeCapture> captures, bool limited) => Live(p => p.PublishZip(captures, limited));
+    internal void PublishBatchZip(IReadOnlyList<TranscribeCapture> captures, bool limited, byte[]? prepared = null) => Live(p => p.PublishZip(captures, limited, prepared));
     private void Live(Action<TranscribeBatchPublisher> action)
     {
         ObjectDisposedException.ThrowIf(disposed, this);

@@ -17,12 +17,15 @@ public sealed class OutputStore(string root)
             saved.Add(capture.Sequence);
         }
     }
-    public void SaveZip(IReadOnlyList<TranscribeCapture> captures)
+    public bool NeedsSave(IReadOnlyList<TranscribeCapture> captures, bool archive) =>
+        captures.Any(c => !saved.Contains(c.Sequence)) || (archive && captures.Count > 0 && !archives.Contains(Key(captures)));
+    private static string Key(IReadOnlyList<TranscribeCapture> captures) => string.Join(",", captures.Select(c => c.Sequence));
+    public void SaveZip(IReadOnlyList<TranscribeCapture> captures, byte[]? prepared = null)
     {
         if (captures.Count == 0) return;
-        var key = string.Join(",", captures.Select(c => c.Sequence));
+        var key = Key(captures);
         if (archives.Contains(key)) return;
-        Write("Gaze_Transcribe", ".zip", TranscribeArchive.Create(captures));
+        Write("Gaze_Transcribe", ".zip", prepared ?? TranscribeArchive.Create(captures));
         archives.Add(key);
     }
     private void Write(string name, string extension, byte[] bytes)

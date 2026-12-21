@@ -52,7 +52,7 @@ internal static class TranscribeIntegrationProbe
         TranscribeController NewController(bool autoCopy, string targetFolder, Action<Action> dispatch,
             Action<TranscribeExporter, bool> complete, Action<IReadOnlyList<TranscribeCapture>>? export = null,
             TranscribeSession? initial = null) => new(autoCopy, targetFolder, dispatch, complete,
-                export ?? (captures => publisher.PublishZip(captures, true)), initial, publish: publisher.Publish);
+                export ?? (captures => publisher.PublishZip(captures, true)), initial, publish: publisher.Publish, runSave: TranscribeController.SaveInline);
         async void Check()
         {
             try

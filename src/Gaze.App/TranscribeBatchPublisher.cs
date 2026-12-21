@@ -57,11 +57,11 @@ internal sealed class TranscribeBatchPublisher : IDisposable
         PublishPaths(paths);
     }
 
-    internal void PublishZip(IReadOnlyList<TranscribeCapture> snapshot, bool limited)
+    internal void PublishZip(IReadOnlyList<TranscribeCapture> snapshot, bool limited, byte[]? prepared = null)
     {
         ObjectDisposedException.ThrowIf(disposed, this);
         if (snapshot.Count == 0) throw new InvalidOperationException("An empty batch has no ZIP.");
-        var bytes = TranscribeArchive.Create(snapshot);
+        var bytes = prepared ?? TranscribeArchive.Create(snapshot);
         if (limited && bytes.LongLength > 29_000_000) throw new IOException("ZIP exceeds 29,000,000 bytes including archive overhead.");
         PublishPaths([Stage("Gaze_Transcribe.zip", bytes)]);
     }

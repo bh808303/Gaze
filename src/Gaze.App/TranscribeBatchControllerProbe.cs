@@ -31,7 +31,7 @@ internal static class TranscribeBatchControllerProbe
             void Assert(bool condition, string message) { if (!condition) throw new Exception(message); log.Add("PASS " + message); }
             TranscribeController New(bool limited = true, Action<IReadOnlyList<TranscribeCapture>>? archive = null) => new(false, evidence, action => action(), (result, zip) =>
                 { exporters.Add(result); closes++; exported = zip; }, archive ?? (captures => publisher.PublishZip(captures, limited)),
-                claudeDesktopClipboard: limited, publish: publisher.Publish, captureSource: (_, _) => source);
+                claudeDesktopClipboard: limited, publish: publisher.Publish, captureSource: (_, _) => source, runSave: TranscribeController.SaveInline);
             async Task Capture()
             {
                 controller!.CaptureForValidation(selection);
@@ -92,6 +92,33 @@ internal static class TranscribeBatchControllerProbe
                 controller.RenderEvidence(Path.Combine(evidence, "zip-retry-panel.png"));
                 fail = false; controller.RetryForValidation();
                 Assert(closes == 5 && exported && Paths().Single().EndsWith(".zip"), "real panel Retry after failed ZIP publishes archive then closes");
+                // Production path: saving leaves the UI thread, and a close during a save is deferred.
+                async Task Until(Func<bool> ready, string name)
+                {
+                    for (int i = 0; i < 300 && !ready(); i++) await Task.Delay(10);
+                    Assert(ready(), name);
+                }
+                int prompts = 0, afterClose = 0; bool discard = false;
+                TranscribeController Background(string folder) => new(false, folder, action => PanelWindow.QueueOnHost(action),
+                    (result, zip) => { exporters.Add(result); closes++; exported = zip; }, captures => publisher.PublishZip(captures, true),
+                    publish: publisher.Publish, captureSource: (_, _) => source, confirmDiscard: _ => { prompts++; return discard; });
+                var saved = Path.Combine(evidence, "background-" + Guid.NewGuid().ToString("N"));
+                controller = Background(saved); controller.CaptureForValidation(selection);
+                await Until(() => controller.Count == 1 && !controller.IsBusy, "background save finishes and releases the panel");
+                Assert(Directory.GetFiles(Path.Combine(saved, "Screenshots"), "*.png").Length == 1 && Paths().Length == 1, "background save writes one PNG and publishes it");
+                controller.Finish(); bool closedNow = controller.RequestClose(() => afterClose++);
+                Assert(!closedNow && controller.IsBusy, "close during a background ZIP save is deferred");
+                await Until(() => closes == 6 && afterClose == 1, "deferred close completes once and then runs the quit action");
+                Assert(exported && Directory.GetFiles(Path.Combine(saved, "Screenshots"), "*.zip").Length == 1, "background ZIP is saved once and published");
+                var blocked = Path.Combine(evidence, "blocked-" + Guid.NewGuid().ToString("N")); File.WriteAllText(blocked, "not a folder");
+                controller = Background(blocked); controller.CaptureForValidation(selection);
+                await Until(() => controller.WindowForValidation.RetryVisible && !controller.IsBusy, "background save failure offers Retry");
+                controller.RequestClose(() => afterClose++);
+                await Until(() => prompts == 1 && !controller.IsBusy, "closing after a failed save asks for confirmation");
+                Assert(closes == 6 && controller.Count == 1 && afterClose == 1, "declined discard keeps the session and cancels quitting");
+                discard = true; controller.RequestClose();
+                await Until(() => closes == 7, "confirmed discard closes the session");
+                Assert(prompts == 2 && !exported && afterClose == 1, "discard neither exports nor runs a canceled quit");
                 controller = null;
                 log.Add("UNTESTED: real desktop input/pixels, Claude paste/ingestion, mixed DPI/multiple monitors, native tray shortcuts and video capture.");
                 Environment.ExitCode = 0;

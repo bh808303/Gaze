@@ -69,7 +69,7 @@ internal static class TranscribeTriggerProbe
                     controller = new(false, evidence, action => queued.Add(action), (exporter, _) => exporters.Add(exporter),
                         export: _ => { }, publish: _ => publications++,
                         captureSource: (selection, _) => { requests++; selections.Add(selection); return pending.Task; },
-                        trigger: selected,
+                        trigger: selected, runSave: TranscribeController.SaveInline,
                         inputFactory: queue => input = new(queue, selected, installHooks: false,
                             snapshot: point => new(0, point, controller!.WindowForValidation.NativeHandle, "fixture", new(-100,-100,100,100))));
                 }

@@ -52,7 +52,7 @@ internal sealed class TranscribeInput : IDisposable
             int key = Marshal.ReadInt32(data);
             bool hasPoint = Native.GetCursorPos(out var point);
             var route = RouteKey(key, message == 0x100 || message == 0x104,
-                Held(16) || Held(17) || Held(18) || Held(91) || Held(92), point, hasPoint);
+                Held(16) || Held(17) || Held(18) || Held(91) || Held(92), point, hasPoint, Environment.TickCount64);
             if (route.Consume) return 1;
         }
         return Native.CallNextHookEx(keyboardHook, code, message, data);
@@ -63,9 +63,9 @@ internal sealed class TranscribeInput : IDisposable
         if (route.Message != 0) Emit(route.Message, point);
         return route;
     }
-    internal TranscribeRoute RouteKey(int key, bool down, bool modified, Point point, bool hasPoint = true)
+    internal TranscribeRoute RouteKey(int key, bool down, bool modified, Point point, bool hasPoint = true, long time = 0)
     {
-        var route = policy.Key(key, down, modified);
+        var route = policy.Key(key, down, modified, time);
         if (route.Message == -1) Generation++;
         if (route.Message == 0x207 && !hasPoint) Cancel();
         else if (route.Message != 0 && (hasPoint || route.Message == -1)) Emit(route.Message, point);

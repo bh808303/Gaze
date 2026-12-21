@@ -37,12 +37,12 @@ public partial class TranscribeWindow : FluentWindow
     public bool RetryVisible => RetryButton.Visibility == Visibility.Visible;
     public bool HasThumbnail => Thumbnail.Source != null;
     public nint NativeHandle => new WindowInteropHelper(this).EnsureHandle();
-    public void Refresh(TranscribeSession session, bool busy, string? status = null, bool needsRetry = false)
+    public void Refresh(TranscribeSession session, bool busy, string? status = null, bool needsRetry = false, bool saving = false)
     {
         CountText.Text = $"{session.Count} capture{(session.Count == 1 ? "" : "s")} / {FormatSize(session.TotalPngBytes)} PNG";
         UndoButton.IsEnabled = !busy && session.State == TranscribeState.Capturing && session.Count > 0;
         DoneButton.IsEnabled = !busy && session.Count > 0;
-        NextButton.IsEnabled = true;
+        NextButton.IsEnabled = !saving;
         RetryButton.IsEnabled = !busy;
         RetryButton.Visibility = needsRetry ? Visibility.Visible : Visibility.Collapsed;
         StatusText.Text = status ?? session.LastExportError?.Message ?? "";
